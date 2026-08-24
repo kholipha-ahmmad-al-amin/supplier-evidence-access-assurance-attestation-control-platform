@@ -1,0 +1,16 @@
+import express from 'express';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AssuranceAttestationService } from './domain.mjs';
+import { AtomicJsonStore } from './store.mjs';
+const root = fileURLToPath(new URL('.', import.meta.url)); const service = new AssuranceAttestationService(new AtomicJsonStore(join(root, 'data', 'attestations.json'))); const app = express(); app.use(express.json({ limit: '64kb' }));
+const actor = (request) => ({ id: request.get('x-actor-id'), role: request.get('x-actor-role') });
+const transition = (method) => (request, response) => { try { response.json({ attestation: method(request.params.id, request.body, actor(request)) }); } catch (error) { response.status(/not found/.test(error.message) ? 404 : 422).json({ error: error.message }); } };
+app.get('/health', (_request, response) => response.json({ status: 'ok', service: 'supplier-evidence-access-assurance-attestation-control-platform' }));
+app.get('/v1/attestations', (_request, response) => response.json({ attestations: service.list() }));
+app.post('/v1/attestations', (request, response) => { try { response.status(201).json({ attestation: service.submit(request.body, actor(request)) }); } catch (error) { response.status(422).json({ error: error.message }); } });
+app.post('/v1/attestations/:id/review', transition(service.review.bind(service)));
+app.post('/v1/attestations/:id/endorse', transition(service.endorse.bind(service)));
+app.post('/v1/attestations/:id/attest', transition(service.attest.bind(service)));
+app.post('/v1/attestations/:id/close', transition(service.close.bind(service)));
+app.listen(Number(process.env.PORT || 65400), '0.0.0.0', () => console.log('Supplier evidence assurance attestation controls listening on 65400'));
